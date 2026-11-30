@@ -2,7 +2,7 @@
     <string name="app_name">FRAM</string>
 
     <!-- Navigation -->
-    <string name="nav_photos">Photos</string>
+    <string name="nav_photos">Media</string>
     <string name="nav_collections">Collections</string>
     <string name="nav_search">Search</string>
     <string name="nav_ai">AI</string>
@@ -32,7 +32,9 @@
     <string name="filter_videos">Videos · %1$d</string>
     <string name="kind_images">Images</string>
     <string name="kind_videos">Videos</string>
-    <string name="collections_by_tag">By tag</string>
+    <string name="section_categories">Categories</string>
+    <string name="section_events">Events</string>
+    <string name="section_topics">Top topics</string>
     <plurals name="item_count">
         <item quantity="one">%d item</item>
         <item quantity="other">%d items</item>
@@ -46,7 +48,7 @@
     <string name="limited_empty_title">No photos selected</string>
     <string name="limited_empty_body">Photo access is set to \"Select photos\" and none are selected, so FRAM can\'t see any images. Choose \"Allow all\" in the permission dialog. If no dialog appears, open Settings, then Permissions, then Photos and videos.</string>
     <string name="empty_collections_title">No collections yet</string>
-    <string name="empty_collections_body">Collections are created automatically when two or more photos share a tag. Tag photos from the AI tab or add tags yourself.</string>
+    <string name="empty_collections_body">Collections appear automatically: categories (People, Food, Nature…) and top topics from tags, and events from bursts of camera photos. Tag photos from the AI tab or add tags yourself.</string>
     <string name="empty_search_title">Search your photos</string>
     <string name="empty_search_body">Type tags like beach, dog or sunset. Combine words to narrow results.</string>
     <string name="no_results">No matches for \"%1$s\"</string>
@@ -158,6 +160,40 @@
     <string name="hidden_prompt_dismiss">Not now</string>
     <string name="hidden_needs_access">All files access isn\'t on yet. In the settings page, find FRAM and switch on \"Allow access to manage all files\", then come back.</string>
     <string name="hidden_tip">Tip: long-press a folder or collection to hide it inside FRAM.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="settings_accent">Accent colour</string>
+    <string name="settings_accent_desc">Used for buttons, highlights and collections</string>
+    <string name="settings_accent_custom">Custom colour</string>
+    <string name="settings_accent_reset">Reset</string>
+    <string name="action_ok">OK</string>
+
+    <!-- PIN lock for hidden items -->
+    <string name="pin_title">PIN for hidden items</string>
+    <string name="pin_on">On: a PIN is needed to show hidden folders and collections</string>
+    <string name="pin_off">Off: anyone using the app can show hidden items</string>
+    <string name="pin_desc">Protects folders and collections you hid in FRAM. Hiding things never needs the PIN, only showing them again. If you forget it, the only way to reset is to clear FRAM\'s storage in Android settings (this also removes your tags).</string>
+    <string name="pin_set">Set PIN</string>
+    <string name="pin_change">Change PIN</string>
+    <string name="pin_remove">Remove PIN</string>
+    <string name="pin_set_message">Choose a 4 to 8 digit PIN.</string>
+    <string name="pin_remove_message">Enter your current PIN to turn the lock off.</string>
+    <string name="pin_current">Current PIN</string>
+    <string name="pin_new">New PIN</string>
+    <string name="pin_confirm">Confirm PIN</string>
+    <string name="pin_label">PIN</string>
+    <string name="pin_wrong">Wrong PIN</string>
+    <string name="pin_mismatch">The PINs don\'t match</string>
+    <string name="pin_invalid">Use %1$d to %2$d digits</string>
+    <string name="pin_unlock_title">Show hidden items</string>
+    <string name="pin_unlock_message">Enter your PIN to show hidden folders and collections.</string>
 
     <!-- Splash -->
     <string name="splash_tagline">Your library, organised on-device</string>

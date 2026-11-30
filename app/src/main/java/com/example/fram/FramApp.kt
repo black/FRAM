@@ -39,13 +39,34 @@ class FramApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
 
+        // The :ai process (AiProcessService) only runs the model: skip app setup there.
+        if (isAiProcess()) return
+
         // Cactus needs an Android context before any model call.
         CactusContextInitializer.initialize(this)
         // Fully offline app: never send usage telemetry.
         CactusConfig.isTelemetryEnabled = false
 
         container = AppContainer(this)
-        container.appScope.launch { container.repository.loadCached() }
+        container.appScope.launch {
+            container.repository.loadCached()
+            // If the app died mid-photo last time, skip that photo (no crash loops).
+            container.taggingManager.recoverFromCrash()
+            // After a pipeline fix, give previously failed items one more try.
+            val settings = container.settings
+            if (settings.taggingPipelineVersion < ImagePreprocessor.PIPELINE_VERSION) {
+                container.repository.retryFailed()
+                // v3: remove junk tags (prompt words, "im end") saved by older versions.
+                container.repository.removeJunkTags()
+                settings.taggingPipelineVersion = ImagePreprocessor.PIPELINE_VERSION
+            }
+        }
+    }
+
+    private fun isAiProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) getProcessName()
+        else runCatching { java.io.File("/proc/self/cmdline").readText().trim('\u0000', ' ') }.getOrDefault("")
+        return name.endsWith(":ai")
     }
 
     /**
@@ -97,13 +118,14 @@ class AppContainer(context: Context) {
     /** What screens display: the library minus folders / collections hidden in FRAM. */
     val library = VisibleLibrary(repository, settings, appScope)
 
-    val modelService = CactusModelService()
+    val modelService = CactusModelService(context)
 
     val taggingManager = TaggingManager(
         scope = appScope,
         repository = repository,
         preprocessor = ImagePreprocessor(context),
         tagger = CactusImageTagger(modelService) { settings.modelSlug.value },
+        inFlight = settings,
     )
 
     private var syncJob: Job? = null

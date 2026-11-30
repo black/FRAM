@@ -14,8 +14,16 @@ object Tags {
     /** Filler words that models like to emit but make poor tags. */
     private val STOP_WORDS = setOf(
         "a", "an", "the", "and", "or", "of", "image", "photo", "picture", "photograph",
-        "tags", "tag", "keywords", "none", "unknown", "etc",
+        "tags", "tag", "keywords", "keyword", "none", "unknown", "etc",
+        // Words a small model may copy from the prompt instead of describing the photo.
+        "subject", "subjects", "main subject", "main subjects", "object", "objects", "scene", "place",
+        "activity", "mood", "setting", "description", "lowercase", "word", "words",
+        // Leaked end-of-answer markers (e.g. "<|im_end|>" -> "im end").
+        "im end", "im_end", "im start", "end of turn", "endoftext", "eos",
     )
+
+    /** True for tags that are prompt echoes or model control tokens, never real content. */
+    fun isJunk(tag: String): Boolean = tag.lowercase().trim() in STOP_WORDS
 
     /**
      * Normalises a single user/AI tag: lowercase, trims punctuation, collapses spaces.
@@ -42,8 +50,10 @@ object Tags {
      * tag list. Accepts commas, semicolons, newlines and bullet lists.
      */
     fun parse(text: String, limit: Int = Int.MAX_VALUE): List<String> {
+        // Drop special tokens like <|im_end|> or <end_of_turn> before splitting.
+        val noTokens = text.replace(Regex("<\\|?[a-zA-Z_ ]+\\|?>"), ",")
         // Some models prefix with "Tags:" – keep only what follows.
-        val body = text.replace(Regex("(?i)^[^\\n]*?tags\\s*:"), "")
+        val body = noTokens.replace(Regex("(?i)^[^\\n]*?tags\\s*:"), "")
         return body
             .split(',', ';', '\n', '|', '/')
             .mapNotNull(::normalize)

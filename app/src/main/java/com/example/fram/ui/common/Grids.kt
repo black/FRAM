@@ -1,6 +1,10 @@
 package com.example.fram.ui.common
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.fram.data.model.CollectionKind
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
@@ -229,25 +233,51 @@ data class AlbumItem(
     val subtitle: String? = null,
     /** Hidden by the user in FRAM: drawn dimmed with an eye-off mark. */
     val isHidden: Boolean = false,
+    /** Folder or collection: each gets its own recognisable look. */
+    val style: AlbumStyle = AlbumStyle.FOLDER,
+    /** Small badge icon on collections (category / event / topic). */
+    @DrawableRes val badge: Int? = null,
 )
 
 /**
- * Tag collections as album cards (grid) or mosaic rows (list).
- * Long-press offers Hide / Unhide when [onToggleHidden] is given.
+ * Visual style of an album card, so a folder never looks like a collection
+ * (and neither looks like a single photo):
+ *  - FOLDER: folder silhouette (tab on top, framed cover) + folder icon;
+ *  - COLLECTION: stacked "album" with accent cards behind + kind badge.
+ */
+enum class AlbumStyle { FOLDER, COLLECTION }
+
+/** A titled group of album cards (e.g. "Categories", "Events"). */
+data class AlbumSection(val title: String?, val items: List<AlbumItem>)
+
+/**
+ * Smart collections grouped into titled sections, as album cards (grid) or
+ * mosaic rows (list). Long-press offers Hide / Unhide when [onToggleHidden] is given.
  */
 @Composable
 fun CollectionGrid(
-    collections: List<PhotoCollection>,
+    sections: List<Pair<String, List<PhotoCollection>>>,
     prefs: LayoutPrefs,
     onClick: (PhotoCollection) -> Unit,
     modifier: Modifier = Modifier,
     onToggleHidden: ((PhotoCollection) -> Unit)? = null,
     header: (LazyGridScope.() -> Unit)? = null,
 ) {
-    val byKey = collections.associateBy { it.tag }
-    AlbumGrid(
-        items = collections.map {
-            AlbumItem(it.tag, Tags.display(it.tag), it.photoCount, it.cover, it.previews, isHidden = it.isHidden)
+    val byKey = sections.flatMap { it.second }.associateBy { it.key }
+    SectionedAlbumGrid(
+        sections = sections.map { (title, cols) ->
+            AlbumSection(title, cols.map {
+                AlbumItem(
+                    it.key, it.title, it.photoCount, it.cover, it.previews,
+                    isHidden = it.isHidden,
+                    style = AlbumStyle.COLLECTION,
+                    badge = when (it.kind) {
+                        CollectionKind.CATEGORY -> R.drawable.ic_category
+                        CollectionKind.EVENT -> R.drawable.ic_event
+                        CollectionKind.TOPIC -> R.drawable.ic_tag
+                    },
+                )
+            })
         },
         prefs = prefs,
         onClick = { item -> byKey[item.key]?.let(onClick) },
@@ -259,6 +289,28 @@ fun CollectionGrid(
     )
 }
 
+/** Single-section convenience overload (Folders view). */
+@Composable
+fun AlbumGrid(
+    items: List<AlbumItem>,
+    prefs: LayoutPrefs,
+    onClick: (AlbumItem) -> Unit,
+    modifier: Modifier = Modifier,
+    @StringRes hideLabel: Int = R.string.action_hide_folder,
+    @StringRes unhideLabel: Int = R.string.action_unhide_folder,
+    onToggleHidden: ((AlbumItem) -> Unit)? = null,
+    header: (LazyGridScope.() -> Unit)? = null,
+) = SectionedAlbumGrid(
+    sections = listOf(AlbumSection(null, items)),
+    prefs = prefs,
+    onClick = onClick,
+    modifier = modifier,
+    hideLabel = hideLabel,
+    unhideLabel = unhideLabel,
+    onToggleHidden = onToggleHidden,
+    header = header,
+)
+
 /**
  * Generic album grid: cover cards in grid mode, mosaic rows in list mode.
  *
@@ -266,8 +318,8 @@ fun CollectionGrid(
  *        Hide ([hideLabel]) or Unhide ([unhideLabel]).
  */
 @Composable
-fun AlbumGrid(
-    items: List<AlbumItem>,
+fun SectionedAlbumGrid(
+    sections: List<AlbumSection>,
     prefs: LayoutPrefs,
     onClick: (AlbumItem) -> Unit,
     modifier: Modifier = Modifier,
@@ -283,8 +335,12 @@ fun AlbumGrid(
         modifier = modifier.fillMaxSize(),
     ) {
         header?.invoke(this)
+        sections.forEach { section ->
+        if (section.title != null && section.items.isNotEmpty()) {
+            fullWidth("section-${section.title}") { SectionTitle(section.title) }
+        }
         itemsIndexed(
-            items = items,
+            items = section.items,
             key = { _, a -> a.key },
             contentType = { _, _ -> if (isList) 1 else 0 },
         ) { _, a ->
@@ -308,7 +364,19 @@ fun AlbumGrid(
                 }
             }
         }
+        }
     }
+}
+
+/** Small uppercase heading between album sections. */
+@Composable
+fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        color = FramColors.OnSurfaceVariant,
+        modifier = Modifier.padding(start = Space.s, top = Space.m, bottom = Space.xs),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -322,11 +390,14 @@ private fun AlbumCard(a: AlbumItem, onClick: () -> Unit, onLongClick: (() -> Uni
             .padding(Space.xs)
     ) {
         Box {
-            Thumbnail(a.cover.thumbnailModel(), Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium))
-            if (a.isHidden) HiddenMark(Modifier.align(Alignment.TopEnd).padding(Space.s))
+            when (a.style) {
+                AlbumStyle.FOLDER -> FolderThumb(a, Modifier.fillMaxWidth())
+                AlbumStyle.COLLECTION -> StackThumb(a, Modifier.fillMaxWidth())
+            }
+            if (a.isHidden) HiddenMark(Modifier.align(Alignment.TopEnd).padding(Space.m))
         }
         Spacer(Modifier.height(Space.s))
-        Text(a.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        AlbumTitle(a)
         Text(
             albumSubtitle(a),
             style = MaterialTheme.typography.labelMedium,
@@ -350,14 +421,109 @@ private fun AlbumRow(a: AlbumItem, onClick: () -> Unit, onLongClick: (() -> Unit
             .padding(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Mosaic(a.previews, Modifier.size(Space.listThumb))
+        when (a.style) {
+            AlbumStyle.FOLDER -> FolderThumb(a, Modifier.width(Space.listThumb), compact = true)
+            AlbumStyle.COLLECTION -> StackThumb(a, Modifier.width(Space.listThumb), compact = true)
+        }
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f)) {
-            Text(a.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AlbumTitle(a)
             Text(albumSubtitle(a), style = MaterialTheme.typography.labelMedium, color = FramColors.OnSurfaceVariant)
         }
         if (a.isHidden) HiddenMark(Modifier.padding(end = Space.s))
         FramIcon(R.drawable.ic_chevron_right, null, Modifier.size(20.dp))
+    }
+}
+
+/** Title with a small type icon: folder icon for folders, kind icon (accent) for collections. */
+@Composable
+private fun AlbumTitle(a: AlbumItem) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val (icon, tint) = when (a.style) {
+            AlbumStyle.FOLDER -> R.drawable.ic_folder to FramColors.OnSurfaceVariant
+            AlbumStyle.COLLECTION -> (a.badge ?: R.drawable.ic_collections) to MaterialTheme.colorScheme.primary
+        }
+        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = tint)
+        Spacer(Modifier.width(6.dp))
+        Text(a.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Folder silhouette: a tab on the top-left and a frame around the cover,
+ * in a neutral colour (folders are "where files live").
+ */
+@Composable
+private fun FolderThumb(a: AlbumItem, modifier: Modifier, compact: Boolean = false) {
+    val frame = FramColors.SurfaceContainerHigh
+    val tabHeight = if (compact) 5.dp else 10.dp
+    val radius = if (compact) 6.dp else 12.dp
+    val inset = if (compact) 2.dp else 4.dp
+    Column(modifier) {
+        Box(
+            Modifier
+                .fillMaxWidth(0.42f)
+                .height(tabHeight)
+                .clip(RoundedCornerShape(topStart = radius, topEnd = radius))
+                .background(frame)
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(if (compact) 1.15f else 1.1f)
+                .clip(RoundedCornerShape(topStart = 0.dp, topEnd = radius, bottomEnd = radius, bottomStart = radius))
+                .background(frame)
+                .padding(inset)
+        ) {
+            Thumbnail(a.cover.thumbnailModel(), Modifier.fillMaxSize().clip(RoundedCornerShape(radius - inset)))
+        }
+    }
+}
+
+/**
+ * Album stack: two accent-tinted cards peek out behind the cover, plus a
+ * badge for the collection kind (collections are "groups of memories").
+ */
+@Composable
+private fun StackThumb(a: AlbumItem, modifier: Modifier, compact: Boolean = false) {
+    val back1 = MaterialTheme.colorScheme.primaryContainer
+    val back2 = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val peek = if (compact) 3.dp else 6.dp
+    val radius = if (compact) 6.dp else 14.dp
+    Box(modifier.padding(top = peek * 2)) {
+        // Back cards (drawn first, offset upwards and narrower).
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(horizontal = if (compact) 8.dp else 16.dp)
+                .offset(y = -peek * 2)
+                .clip(RoundedCornerShape(radius))
+                .background(back2)
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(horizontal = if (compact) 4.dp else 8.dp)
+                .offset(y = -peek)
+                .clip(RoundedCornerShape(radius))
+                .background(back1)
+        )
+        Thumbnail(
+            a.cover.thumbnailModel(),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(radius)),
+        )
+        if (!compact && a.badge != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(Space.s)
+                    .clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Color(0x99000000))
+                    .padding(5.dp)
+            ) {
+                Icon(painterResource(a.badge), null, Modifier.size(14.dp), tint = androidx.compose.ui.graphics.Color.White)
+            }
+        }
     }
 }
 

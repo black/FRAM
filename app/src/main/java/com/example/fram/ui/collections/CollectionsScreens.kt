@@ -21,6 +21,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.fram.R
 import com.example.fram.data.model.MediaFilter
@@ -31,6 +33,8 @@ import com.example.fram.ui.common.CollectionGrid
 import com.example.fram.ui.common.EmptyState
 import com.example.fram.ui.common.FramTopBar
 import com.example.fram.ui.common.LayoutActions
+import com.example.fram.data.model.CollectionKind
+import com.example.fram.domain.SmartCollections
 import com.example.fram.ui.selection.SelectionTopBar
 import com.example.fram.ui.selection.rememberSelection
 import com.example.fram.ui.common.ShowHiddenAction
@@ -54,7 +58,7 @@ import kotlinx.coroutines.flow.map
  *    update by themselves as items get tagged.
  */
 @Composable
-fun CollectionsScreen(onOpenTag: (tag: String) -> Unit, onOpenKind: (MediaFilter) -> Unit) {
+fun CollectionsScreen(onOpenCollection: (key: String) -> Unit, onOpenKind: (MediaFilter) -> Unit) {
     val c = rememberAppContainer()
     val collections by c.library.collections.collectAsStateWithLifecycle()
     val photos by c.library.photos.collectAsStateWithLifecycle()
@@ -62,6 +66,17 @@ fun CollectionsScreen(onOpenTag: (tag: String) -> Unit, onOpenKind: (MediaFilter
     val showHidden by c.settings.showHidden.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val layout by c.settings.collectionLayout.collectAsStateWithLifecycle()
+
+    // Group smart collections into sections, in this order.
+    val sectionTitles = mapOf(
+        CollectionKind.CATEGORY to stringResource(R.string.section_categories),
+        CollectionKind.EVENT to stringResource(R.string.section_events),
+        CollectionKind.TOPIC to stringResource(R.string.section_topics),
+    )
+    val sections = remember(collections, sectionTitles) {
+        CollectionKind.entries.map { kind -> sectionTitles.getValue(kind) to collections.filter { it.kind == kind } }
+            .filter { it.second.isNotEmpty() }
+    }
 
     // First image / first video + counts for the two media-type cards.
     val kinds = remember(photos) {
@@ -79,12 +94,12 @@ fun CollectionsScreen(onOpenTag: (tag: String) -> Unit, onOpenKind: (MediaFilter
             },
         )
         CollectionGrid(
-            collections = collections,
+            sections = sections,
             prefs = layout,
-            onClick = { onOpenTag(it.tag) },
+            onClick = { onOpenCollection(it.key) },
             // Long-press: hide / unhide this collection inside FRAM.
             onToggleHidden = { col ->
-                c.settings.setCollectionHidden(col.tag, !col.isHidden)
+                c.settings.setCollectionHidden(col.key, !col.isHidden)
                 if (!col.isHidden && !showHidden) {
                     Toast.makeText(context, R.string.hidden_toast, Toast.LENGTH_SHORT).show()
                 }
@@ -110,14 +125,6 @@ fun CollectionsScreen(onOpenTag: (tag: String) -> Unit, onOpenKind: (MediaFilter
                             modifier = Modifier.weight(1f),
                         )
                     }
-                }
-                fullWidth("tags-header") {
-                    Text(
-                        stringResource(R.string.collections_by_tag).uppercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = FramColors.OnSurfaceVariant,
-                        modifier = Modifier.padding(start = Space.s, top = Space.m, bottom = Space.xs),
-                    )
                 }
                 if (collections.isEmpty()) {
                     fullWidth("empty") {
@@ -146,7 +153,14 @@ private fun KindCard(title: String, count: Int, cover: Photo?, onClick: () -> Un
             .clickable(onClick = onClick)
             .padding(Space.xs)
     ) {
-        Thumbnail(cover?.thumbnailModel(), Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(MaterialTheme.shapes.medium))
+        // Same "stacked album" accent as other collections, wide format.
+        Box(Modifier.padding(top = 8.dp)) {
+            Box(
+                Modifier.matchParentSize().padding(horizontal = 10.dp).offset(y = (-8).dp)
+                    .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primaryContainer)
+            )
+            Thumbnail(cover?.thumbnailModel(), Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(MaterialTheme.shapes.medium))
+        }
         Spacer(Modifier.height(Space.s))
         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -178,6 +192,9 @@ fun BrowseScreen(source: PhotoSource, onBack: () -> Unit, onOpenPhoto: (index: I
             MediaFilter.ALL -> stringResource(R.string.nav_photos)
         }
         is PhotoSource.Search -> source.query.trim()
+        // Smart collection: use its built title (events include their name), else derive one.
+        is PhotoSource.Smart -> c.library.collections.value.firstOrNull { it.key == source.key }?.title
+            ?: SmartCollections.titleFor(source.key, items)
         // Folder name comes from its items (bucket name reported by Android).
         is PhotoSource.Folder -> items.firstOrNull()?.folderName?.ifBlank { null }
             ?: com.example.fram.domain.FolderBuilder.UNKNOWN_FOLDER

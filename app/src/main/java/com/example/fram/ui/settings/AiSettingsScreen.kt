@@ -190,6 +190,7 @@ private fun SectionHeader(text: String) {
     Text(
         text.uppercase(),
         style = SectionHeaderStyle,
+        color = FramColors.OnSurfaceVariant,
         modifier = Modifier.padding(top = Space.l, bottom = Space.s),
     )
 }

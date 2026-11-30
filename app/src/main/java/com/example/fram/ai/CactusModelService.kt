@@ -1,5 +1,7 @@
 package com.example.fram.ai
 
+import android.content.Context
+
 import com.cactus.CactusCompletionParams
 import com.cactus.CactusInitParams
 import com.cactus.CactusLM
@@ -23,7 +25,11 @@ import kotlinx.coroutines.withContext
  *  - download / delete model weights
  *  - load the model into memory and run multimodal completions (offline)
  */
-class CactusModelService {
+class CactusModelService(context: Context) {
+
+    /** Inference runs in the :ai process; this instance only manages downloads. */
+    private val ai = AiProcessClient(context.applicationContext)
+
 
     /** Observable state for the AI settings screen. */
     sealed interface State {
@@ -36,7 +42,6 @@ class CactusModelService {
 
     private val lm = CactusLM()
     private val lock = Mutex()
-    private var loadedSlug: String? = null
 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
@@ -72,11 +77,8 @@ class CactusModelService {
 
     /** Frees memory and deletes the weights of [slug]. */
     suspend fun delete(slug: String) = withContext(Dispatchers.IO) {
+        ai.unload() // free it in the AI process before deleting the files
         lock.withLock {
-            if (loadedSlug == slug) {
-                lm.unload()
-                loadedSlug = null
-            }
             CactusModelManager.deleteModel(slug)
             _state.value = State.Idle
         }
@@ -94,53 +96,26 @@ class CactusModelService {
         systemPrompt: String,
         userPrompt: String,
         maxTokens: Int,
-    ): String = withContext(Dispatchers.IO) {
-        lock.withLock {
-            ensureLoaded(slug)
-            // Each photo is independent: clear the KV cache from the previous one.
-            lm.reset()
-            val result = lm.generateCompletion(
-                messages = listOf(
-                    ChatMessage(content = systemPrompt, role = "system"),
-                    ChatMessage(content = userPrompt, role = "user", images = listOf(imagePath)),
-                ),
-                params = CactusCompletionParams(
-                    model = slug,
-                    maxTokens = maxTokens,
-                    temperature = 0.2,
-                ),
-            )
-            if (result == null || !result.success) {
-                throw IllegalStateException("Model returned no result")
-            }
-            result.response.orEmpty()
+    ): String {
+        if (_state.value !is State.Ready) _state.value = State.Loading(slug)
+        return try {
+            // Runs in the separate :ai process (see AiProcessService): a runaway
+            // inference can't crash the app or freeze the UI.
+            ai.describeImage(slug, imagePath, systemPrompt, userPrompt, maxTokens)
+                .also { _state.value = State.Ready(slug) }
+        } catch (e: ModelNotDownloadedException) {
+            _state.value = State.Idle
+            throw e
+        } catch (e: AiProcessDiedException) {
+            _state.value = State.Idle // the process (and model) restarts on the next photo
+            throw e
         }
     }
 
     /** Releases the model from memory (weights stay on disk). */
-    suspend fun unload() = withContext(Dispatchers.IO) {
-        lock.withLock {
-            lm.unload()
-            loadedSlug = null
-            _state.value = State.Idle
-        }
-    }
-
-    /** Must be called while holding [lock]. */
-    private suspend fun ensureLoaded(slug: String) {
-        if (loadedSlug == slug && lm.isLoaded()) return
-        if (!isDownloaded(slug)) throw ModelNotDownloadedException(slug)
-        _state.value = State.Loading(slug)
-        try {
-            if (lm.isLoaded()) lm.unload()
-            lm.initializeModel(CactusInitParams(model = slug, contextSize = CONTEXT_SIZE))
-            loadedSlug = slug
-            _state.value = State.Ready(slug)
-        } catch (e: Throwable) {
-            loadedSlug = null
-            _state.value = State.Error("Could not load model: ${e.message ?: e::class.simpleName}")
-            throw e
-        }
+    suspend fun unload() {
+        ai.unload()
+        _state.value = State.Idle
     }
 
     companion object {

@@ -43,9 +43,9 @@ class CactusImageTagger(
             "You are a photo tagging assistant. You reply only with comma-separated keywords."
 
         const val USER_PROMPT =
-            "List 5 to 8 short tags for this photo: main subjects, objects, scene, place, " +
-                "activity and mood. Use one or two lowercase words per tag. " +
-                "Reply with the tags only, separated by commas."
+            // Describe the content, without listing category names the model could copy.
+            "Describe what you see in this photo with 5 to 8 short keywords, " +
+                "one or two words each, separated by commas. Reply with the keywords only."
     }
 }
 

@@ -30,7 +30,28 @@ class TaggingManager(
     private val repository: PhotoRepository,
     private val preprocessor: ImagePreprocessor,
     private val tagger: ImageTagger,
+    private val inFlight: InFlightStore,
 ) {
+    /**
+     * Remembers the item being tagged right now, on disk. If the app dies in
+     * the middle (e.g. out of memory), that item is marked FAILED on the next
+     * start, so one problematic photo can never cause a crash loop.
+     */
+    interface InFlightStore {
+        var inFlightId: Long?
+    }
+
+    /** Consecutive items whose AI process died; too many -> stop and tell the user. */
+    private var consecutiveDeaths = 0
+
+    /** Call once at startup, after the library is loaded. */
+    suspend fun recoverFromCrash() {
+        val id = inFlight.inFlightId ?: return
+        Log.w(TAG, "App stopped while tagging $id last time: skipping it")
+        runCatching { repository.markAiFailed(id) }
+        inFlight.inFlightId = null
+    }
+
     data class Progress(
         val isRunning: Boolean = false,
         val done: Int = 0,
@@ -78,22 +99,11 @@ class TaggingManager(
         _progress.update { it.copy(isRunning = false, currentPhotoId = null) }
     }
 
-    /** Drains the queue while a side job keeps inference threads at low priority. */
-    private suspend fun runQueue() {
-        val priorityKeeper = scope.launch {
-            // Native worker threads can be (re)created per inference: re-apply often.
-            while (isActive) {
-                WorkerPriority.lower()
-                delay(PRIORITY_REFRESH_MS)
-            }
-        }
-        try {
-            drain()
-        } finally {
-            priorityKeeper.cancel()
-            WorkerPriority.restore()
-        }
-    }
+    /**
+     * Drains the queue. Inference itself runs in the `:ai` process at
+     * background priority (see AiProcessService), so the UI stays smooth.
+     */
+    private suspend fun runQueue() = drain()
 
     private suspend fun drain() {
         while (true) {
@@ -105,6 +115,7 @@ class TaggingManager(
             val start = SystemClock.elapsedRealtime()
             try {
                 tagOne(id)
+                consecutiveDeaths = 0
                 val ms = SystemClock.elapsedRealtime() - start
                 Log.i(TAG, "Tagged photo $id in $ms ms")
                 _progress.update { it.copy(lastError = null, lastPhotoMs = ms) }
@@ -117,6 +128,14 @@ class TaggingManager(
             } catch (e: NoModelSelectedException) {
                 fail(e.message)
                 return
+            } catch (e: AiProcessDiedException) {
+                // The AI process ran out of memory on this item: skip it for good.
+                Log.w(TAG, "AI process died on $id", e)
+                runCatching { repository.markAiFailed(id) }
+                if (++consecutiveDeaths >= MAX_CONSECUTIVE_DEATHS) {
+                    fail("Tagging stopped: the AI keeps running out of memory. Try a smaller model in the AI tab.")
+                    return
+                }
             } catch (e: Throwable) {
                 // One bad item shouldn't stop the batch: remember the failure (so it
                 // isn't retried on every launch), log and move on.
@@ -131,13 +150,23 @@ class TaggingManager(
 
     private suspend fun tagOne(id: Long) {
         val photo = repository.photo(id) ?: return
+        inFlight.inFlightId = photo.id
         val file = withContext(Dispatchers.IO) { preprocessor.prepare(photo) }
+        Log.i(TAG, "Tagging ${photo.id} '${photo.name}' (${photo.kind}, ${photo.folderName}) input=${describe(file)}")
         try {
             val tags = tagger.tag(file)
             repository.setAiTags(photo.id, tags)
         } finally {
             file.delete()
+            inFlight.inFlightId = null
         }
+    }
+
+    /** "512x384 41 KB" – size of the JPEG handed to the model (for diagnostics). */
+    private fun describe(file: java.io.File): String {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, o)
+        return "${o.outWidth}x${o.outHeight} ${file.length() / 1024} KB"
     }
 
     private fun fail(message: String?) {
@@ -148,5 +177,6 @@ class TaggingManager(
     private companion object {
         const val TAG = "TaggingManager"
         const val PRIORITY_REFRESH_MS = 1_000L
+        const val MAX_CONSECUTIVE_DEATHS = 3
     }
 }

@@ -47,6 +47,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // Domain tests build Photo objects (which hold an android.net.Uri).
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

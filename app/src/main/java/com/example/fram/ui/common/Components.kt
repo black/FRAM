@@ -48,6 +48,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.example.fram.AppContainer
 import com.example.fram.R
@@ -97,6 +99,12 @@ fun Thumbnail(model: Any?, modifier: Modifier = Modifier, contentScale: ContentS
     )
 }
 
+/**
+ * Opens the Settings page. Provided by FramRoot; top-level screens show it in
+ * their ⋮ menu (deeper screens have a back arrow instead).
+ */
+val LocalOpenSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /** Standard top bar used by every list screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,7 +122,12 @@ fun FramTopBar(
                 }
             }
         },
-        actions = { actions() },
+        actions = {
+            actions()
+            // ⋮ menu on top-level screens.
+            val openSettings = LocalOpenSettings.current
+            if (onBack == null && openSettings != null) OverflowMenu(openSettings)
+        },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )
 }
@@ -153,14 +166,46 @@ fun LayoutActions(prefs: LayoutPrefs, onChange: (LayoutPrefs) -> Unit) {
     }
 }
 
+@Composable
+private fun OverflowMenu(openSettings: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            FramIcon(R.drawable.ic_more_vert, stringResource(R.string.action_more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.settings_title)) },
+                onClick = { open = false; openSettings() },
+            )
+        }
+    }
+}
+
 /**
  * Top-bar eye button: temporarily reveals folders / collections hidden in FRAM.
- * Only shown when something is hidden (or currently revealed).
+ * Only shown when something is hidden (or currently revealed). When a PIN is
+ * set (Settings), revealing asks for it first; hiding again never does.
  */
 @Composable
 fun ShowHiddenAction(hiddenCount: Int, showing: Boolean, onToggle: () -> Unit) {
     if (hiddenCount == 0 && !showing) return
-    IconButton(onClick = onToggle) {
+    val settings = rememberAppContainer().settings
+    val hasPin by settings.hasPin.collectAsStateWithLifecycle()
+    var askPin by remember { mutableStateOf(false) }
+    if (askPin) {
+        val wrong = stringResource(R.string.pin_wrong)
+        PinDialog(
+            title = stringResource(R.string.pin_unlock_title),
+            message = stringResource(R.string.pin_unlock_message),
+            fields = listOf(stringResource(R.string.pin_label)),
+            onDismiss = { askPin = false },
+            onSubmit = { (pin) ->
+                if (settings.checkPin(pin)) { askPin = false; onToggle(); null } else wrong
+            },
+        )
+    }
+    IconButton(onClick = { if (!showing && hasPin) askPin = true else onToggle() }) {
         FramIcon(
             if (showing) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
             if (showing) stringResource(R.string.action_hide_hidden)

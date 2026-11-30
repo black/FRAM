@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -114,29 +115,48 @@ fun ViewerScreen(
     val needModelMsg = stringResource(R.string.ai_select_model_first)
     val aiLabel = stringResource(R.string.nav_ai)
 
+    // True while the visible photo is zoomed: one-finger drags then pan the
+    // image instead of swiping to the next photo.
+    var pagerLocked by remember { mutableStateOf(false) }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(
             state = pager,
             key = { list[it].id },
             beyondViewportPageCount = 1, // preload neighbours for instant swipes
+            userScrollEnabled = !pagerLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = list[page]
+            val isCurrent = page == pager.currentPage
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AsyncImage(
-                    // Videos show their thumbnail; playback opens the system player.
-                    model = item.thumbnailModel(),
-                    contentDescription = item.tags.joinToString(),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { overlay = !overlay },
-                )
                 if (item.isVideo) {
+                    // Videos show their thumbnail; playback opens the system player.
+                    AsyncImage(
+                        model = item.thumbnailModel(),
+                        contentDescription = item.tags.joinToString(),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { overlay = !overlay },
+                    )
                     PlayButton(onClick = { playVideo(context, item) })
+                } else {
+                    // Photos: pinch to zoom, drag to pan, double-tap to zoom in / out.
+                    val zoom = remember(item.id) { ZoomState() }
+                    if (isCurrent) {
+                        LaunchedEffect(zoom) { snapshotFlow { zoom.isZoomed }.collect { pagerLocked = it } }
+                    }
+                    ZoomableImage(
+                        model = item.thumbnailModel(),
+                        contentDescription = item.tags.joinToString(),
+                        state = zoom,
+                        isCurrentPage = isCurrent,
+                        onTap = { overlay = !overlay },
+                    )
                 }
             }
         }

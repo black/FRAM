@@ -28,12 +28,33 @@ class ImagePreprocessor(private val context: Context) {
 
     /** Writes a down-scaled JPEG for [item] and returns it. Caller deletes it. */
     fun prepare(item: Photo): File {
-        val bitmap = MediaThumbnails.load(context, item.uri, item.isVideo, MAX_SIDE)
+        val source = MediaThumbnails.load(context, item.uri, item.isVideo, MAX_SIDE)
             ?: if (item.isVideo) throw IllegalStateException("No thumbnail for video ${item.id}")
             else decodeScaled(item.uri, MAX_SIDE)
+        // System thumbnails can be LARGER than requested (e.g. 368x654, or the
+        // original 736x981), so always fit the input inside MAX_SIDE x MAX_SIDE.
+        // Measured on device with lfm2-vl-450m (Cactus 1.4.3-beta): inputs taller
+        // than ~400 px (e.g. 512x512, 384x511) make native memory grow ~100 MB/s
+        // until the process is killed; at <= 384 px every shape tags in 3-7 s.
+        val bitmap = fitInside(source, MAX_SIDE)
         val out = File(dir, "${item.id}.jpg")
         out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
         bitmap.recycle()
+        return out
+    }
+
+    /** Scales [src] down (never up) so both sides are <= [maxSide]. Recycles [src] if replaced. */
+    private fun fitInside(src: Bitmap, maxSide: Int): Bitmap {
+        val longest = max(src.width, src.height)
+        if (longest <= maxSide) return src
+        val scale = maxSide.toFloat() / longest
+        val out = Bitmap.createScaledBitmap(
+            src,
+            (src.width * scale).toInt().coerceAtLeast(1),
+            (src.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
+        if (out !== src) src.recycle()
         return out
     }
 
@@ -59,8 +80,15 @@ class ImagePreprocessor(private val context: Context) {
         } ?: throw IllegalArgumentException("Cannot decode $uri")
     }
 
-    private companion object {
-        const val MAX_SIDE = 512
-        const val JPEG_QUALITY = 85
+    companion object {
+        /** Max input side for the model. Do not raise above 384 – see prepare(). */
+        const val MAX_SIDE = 384
+
+        /**
+         * Bump when the input pipeline changes in a way that can fix earlier
+         * failures: items marked FAILED are then retried once (FramApp).
+         */
+        const val PIPELINE_VERSION = 3
+        private const val JPEG_QUALITY = 85
     }
 }

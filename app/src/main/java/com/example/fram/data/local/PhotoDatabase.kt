@@ -184,6 +184,21 @@ class PhotoDatabase(context: Context) :
         )
     }
 
+    /** Deletes every tag matching [isJunk] (any source). @return how many rows. */
+    fun deleteTagsWhere(isJunk: (String) -> Boolean): Int {
+        val junk = readableDatabase.rawQuery("SELECT DISTINCT tag FROM photo_tags", null)
+            .use { c -> buildList { while (c.moveToNext()) c.getString(0).takeIf(isJunk)?.let(::add) } }
+        return junk.sumOf { tag -> writableDatabase.delete("photo_tags", "tag = ?", arrayOf(tag)) }
+    }
+
+    /** Puts every FAILED item back in the queue. @return how many. */
+    fun resetFailed(): Int = writableDatabase.update(
+        "photos",
+        ContentValues().apply { put("ai_tagged", AiState.PENDING.code) },
+        "ai_tagged = ?",
+        arrayOf(AiState.FAILED.code.toString()),
+    )
+
     fun getAiState(photoId: Long): AiState =
         readableDatabase.rawQuery("SELECT ai_tagged FROM photos WHERE id = ?", arrayOf(photoId.toString()))
             .use { c -> if (c.moveToFirst()) AiState.fromCode(c.getInt(0)) else AiState.PENDING }

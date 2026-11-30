@@ -30,6 +30,13 @@ class TagsAndSearchTest {
     }
 
     @Test
+    fun `drops leaked control tokens and prompt words`() {
+        assertEquals(listOf("beach", "sea"), Tags.parse("beach, objects, scene, sea<|im_end|>"))
+        assertEquals(listOf("dog"), Tags.parse("dog, im end, activity, mood"))
+        assertTrue(Tags.isJunk("Im end"))
+    }
+
+    @Test
     fun `keeps numeric user tags`() {
         assertEquals(listOf("2024", "trip"), Tags.parse("2024, Trip"))
     }

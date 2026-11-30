@@ -431,7 +431,7 @@ private fun MoveDialog(container: AppContainer, count: Int, onDismiss: () -> Uni
                                 .padding(vertical = Space.s),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FramIcon(R.drawable.ic_collections, null)
+                            FramIcon(R.drawable.ic_folder, null)
                             Spacer(Modifier.width(Space.m))
                             Text(f.name, style = MaterialTheme.typography.bodyLarge)
                         }

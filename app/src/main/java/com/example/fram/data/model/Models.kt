@@ -87,21 +87,32 @@ enum class MediaFilter { ALL, IMAGES, VIDEOS;
     }
 }
 
+/** What kind of smart collection (see SmartCollections). */
+enum class CollectionKind { CATEGORY, EVENT, TOPIC }
+
 /**
- * An automatically generated collection: every tag shared by enough photos
- * becomes a collection (see [com.example.fram.domain.CollectionBuilder]).
+ * A smart collection: a theme (category), a time-clustered event, or a top
+ * topic. Built automatically by [com.example.fram.domain.SmartCollections].
+ *
+ * @property key   Stable id, e.g. "cat:food", "event:<from>-<to>", "topic:dog".
+ *                 Also used to hide the collection and to open it.
  */
 data class PhotoCollection(
-    val tag: String,
+    val key: String,
+    val title: String,
+    val kind: CollectionKind,
     val photoCount: Int,
     val cover: Photo,
     val previews: List<Photo>,
-    /** Hidden by the user inside FRAM (only listed when "show hidden" is on). */
+    /** Hidden by the user in FRAM (only listed when "show hidden" is on). */
     val isHidden: Boolean = false,
 )
 
 /** Where a tag came from – lets us treat user edits differently from AI output. */
 enum class TagSource { AI, USER }
+
+/** App theme choice (Settings). */
+enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
 /** How photo / collection lists are rendered. */
 enum class ViewMode { GRID, LIST }

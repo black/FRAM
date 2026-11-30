@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import com.example.fram.data.model.LayoutPrefs
 import com.example.fram.data.model.ViewMode
+import com.example.fram.data.model.ThemeMode
+import com.example.fram.ai.TaggingManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Small key/value settings store backed by SharedPreferences, exposed as
  * [StateFlow]s so every screen reacts instantly to changes.
  */
-class SettingsStore(context: Context) {
+class SettingsStore(context: Context) : TaggingManager.InFlightStore {
 
     private val prefs = context.getSharedPreferences("fram_settings", Context.MODE_PRIVATE)
 
@@ -56,6 +58,59 @@ class SettingsStore(context: Context) {
         _autoTagNew.value = enabled
     }
 
+    // ------------------------------------------------------------ appearance
+
+    private val _themeMode = MutableStateFlow(
+        runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.DARK.name)!!) }.getOrDefault(ThemeMode.DARK)
+    )
+    /** Dark / light / follow the phone. */
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit { putString(KEY_THEME, mode.name) }
+        _themeMode.value = mode
+    }
+
+    private val _accent = MutableStateFlow(prefs.getInt(KEY_ACCENT, DEFAULT_ACCENT))
+    /** Accent colour as ARGB. */
+    val accent: StateFlow<Int> = _accent.asStateFlow()
+
+    fun setAccent(argb: Int) {
+        prefs.edit { putInt(KEY_ACCENT, argb) }
+        _accent.value = argb
+    }
+
+    // ------------------------------------------------------------ PIN lock
+
+    private val _hasPin = MutableStateFlow(prefs.contains(KEY_PIN_HASH))
+    /** True when a PIN protects revealing hidden folders / collections. */
+    val hasPin: StateFlow<Boolean> = _hasPin.asStateFlow()
+
+    /** Sets (or replaces) the PIN. Only a salted hash is stored. */
+    fun setPin(pin: String) {
+        require(PinHash.isValid(pin))
+        val salt = PinHash.newSalt()
+        prefs.edit {
+            putString(KEY_PIN_SALT, salt)
+            putString(KEY_PIN_HASH, PinHash.hash(pin, salt))
+        }
+        _hasPin.value = true
+    }
+
+    fun checkPin(pin: String): Boolean {
+        val salt = prefs.getString(KEY_PIN_SALT, null) ?: return false
+        val hash = prefs.getString(KEY_PIN_HASH, null) ?: return false
+        return PinHash.matches(pin, salt, hash)
+    }
+
+    fun clearPin() {
+        prefs.edit {
+            remove(KEY_PIN_SALT)
+            remove(KEY_PIN_HASH)
+        }
+        _hasPin.value = false
+    }
+
     // ------------------------------------------------------------ hiding
 
     private val _hiddenFolders = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN_FOLDERS, emptySet())!!.toSet())
@@ -63,7 +118,7 @@ class SettingsStore(context: Context) {
     val hiddenFolders: StateFlow<Set<String>> = _hiddenFolders.asStateFlow()
 
     private val _hiddenCollections = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN_COLLECTIONS, emptySet())!!.toSet())
-    /** Tag collections the user hid inside FRAM. */
+    /** Smart-collection keys (e.g. "cat:food", "topic:dog") the user hid inside FRAM. */
     val hiddenCollections: StateFlow<Set<String>> = _hiddenCollections.asStateFlow()
 
     fun setFolderHidden(key: String, hidden: Boolean) {
@@ -72,8 +127,8 @@ class SettingsStore(context: Context) {
         _hiddenFolders.value = next
     }
 
-    fun setCollectionHidden(tag: String, hidden: Boolean) {
-        val next = if (hidden) _hiddenCollections.value + tag else _hiddenCollections.value - tag
+    fun setCollectionHidden(key: String, hidden: Boolean) {
+        val next = if (hidden) _hiddenCollections.value + key else _hiddenCollections.value - key
         prefs.edit { putStringSet(KEY_HIDDEN_COLLECTIONS, next) }
         _hiddenCollections.value = next
     }
@@ -108,6 +163,20 @@ class SettingsStore(context: Context) {
         prefs.edit { putBoolean(KEY_HIDDEN_PROMPT_DISMISSED, dismissed) }
         _hiddenPromptDismissed.value = dismissed
     }
+
+    // ------------------------------------------------------------ tagging
+
+    /** Item being tagged right now (commit() so it is on disk before inference starts). */
+    override var inFlightId: Long?
+        get() = prefs.getLong(KEY_IN_FLIGHT, -1L).takeIf { it != -1L }
+        set(value) {
+            prefs.edit(commit = true) { if (value == null) remove(KEY_IN_FLIGHT) else putLong(KEY_IN_FLIGHT, value) }
+        }
+
+    /** Tagging pipeline version last run (see ImagePreprocessor.PIPELINE_VERSION). */
+    var taggingPipelineVersion: Int
+        get() = prefs.getInt(KEY_PIPELINE_VERSION, 1)
+        set(value) = prefs.edit { putInt(KEY_PIPELINE_VERSION, value) }
 
     // ------------------------------------------------------------ permission
 
@@ -148,5 +217,13 @@ class SettingsStore(context: Context) {
         const val KEY_HIDDEN_COLLECTIONS = "hidden_collections"
         const val KEY_INCLUDE_DEVICE_HIDDEN = "include_device_hidden"
         const val KEY_HIDDEN_PROMPT_DISMISSED = "hidden_prompt_dismissed"
+        const val KEY_IN_FLIGHT = "tagging_in_flight"
+        const val KEY_THEME = "theme_mode"
+        const val KEY_ACCENT = "accent_color"
+        const val KEY_PIN_SALT = "pin_salt"
+        const val KEY_PIN_HASH = "pin_hash"
+        /** Soft lavender (same as ui.theme.DefaultAccent). */
+        const val DEFAULT_ACCENT = 0xFFC9B8FF.toInt()
+        const val KEY_PIPELINE_VERSION = "tagging_pipeline_version"
     }
 }

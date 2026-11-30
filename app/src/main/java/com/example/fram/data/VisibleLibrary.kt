@@ -1,10 +1,11 @@
 package com.example.fram.data
 
+import android.util.Log
 import com.example.fram.data.model.MediaFolder
 import com.example.fram.data.model.Photo
 import com.example.fram.data.model.PhotoCollection
 import com.example.fram.data.settings.SettingsStore
-import com.example.fram.domain.CollectionBuilder
+import com.example.fram.domain.SmartCollections
 import com.example.fram.domain.FolderBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,7 @@ import kotlinx.coroutines.flow.stateIn
  * Rules:
  *  - Hiding a folder hides its items everywhere: Images, Videos, search,
  *    tag collections and the viewer.
- *  - Hiding a collection only hides that collection's card.
+ *  - Hiding a collection only hides that collection's card (keyed by PhotoCollection.key).
  *  - With "show hidden" on, everything is listed and hidden cards are marked.
  */
 class VisibleLibrary(
@@ -51,11 +52,16 @@ class VisibleLibrary(
             .flowOn(Dispatchers.Default)
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Tag collections built from visible items; hidden ones dropped unless shown. */
+    /**
+     * Smart collections (categories, events, top topics) built from visible
+     * items; hidden ones dropped unless shown.
+     */
     val collections: StateFlow<List<PhotoCollection>> =
         combine(photos, settings.hiddenCollections, settings.showHidden) { visible, hidden, show ->
-            CollectionBuilder.build(visible).mapNotNull { c ->
-                val isHidden = c.tag in hidden
+            SmartCollections.build(visible)
+                .also { all -> Log.i("VisibleLibrary", "Smart collections: " + all.groupingBy { it.kind }.eachCount()) }
+                .mapNotNull { c ->
+                val isHidden = c.key in hidden
                 if (isHidden && !show) null else c.copy(isHidden = isHidden)
             }
         }

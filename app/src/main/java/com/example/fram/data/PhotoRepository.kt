@@ -10,6 +10,7 @@ import com.example.fram.data.model.MediaKind
 import com.example.fram.data.model.Photo
 import com.example.fram.data.model.TagSource
 import com.example.fram.domain.FolderBuilder
+import com.example.fram.domain.Tags
 import com.example.fram.data.model.MediaFolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +130,20 @@ class PhotoRepository(
                 newIds.forEach { (old, new) -> db.carryOver(old, new) }
                 reload()
             }
+        }
+    }
+
+    /** Removes prompt-echo / control-token tags saved by older versions. */
+    suspend fun removeJunkTags(): Int = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            db.deleteTagsWhere(Tags::isJunk).also { if (it > 0) reload() }
+        }
+    }
+
+    /** Retries items that failed (after a fix to the tagging pipeline). */
+    suspend fun retryFailed(): Int = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            db.resetFailed().also { if (it > 0) reload() }
         }
     }
 

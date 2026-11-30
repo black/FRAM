@@ -48,6 +48,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- On-device AI runs in its own process so a failure can't crash the app (see AiProcessService). -->
+        <service
+            android:name=".ai.AiProcessService"
+            android:exported="false"
+            android:process=":ai" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
