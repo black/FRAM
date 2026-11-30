@@ -1,0 +1,11 @@
+<resources>
+    <!--
+        Window theme only. All UI styling lives in Compose: ui/theme/Theme.kt.
+        Dark background here avoids a white flash before the first frame.
+    -->
+    <style name="Theme.FRAM" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fram_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

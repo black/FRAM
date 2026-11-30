@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only used by the window theme. Compose colours: ui/theme/Theme.kt -->
+<resources>
+    <color name="fram_background">#FF0B0B0D</color>
+</resources>

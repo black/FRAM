@@ -1,0 +1,12 @@
+<resources>
+    <!--
+        Android 12+ always shows a system splash first: make it the same dark
+        background as FRAM's own splash so the hand-off is seamless.
+    -->
+    <style name="Theme.FRAM" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fram_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/fram_background</item>
+    </style>
+</resources>
